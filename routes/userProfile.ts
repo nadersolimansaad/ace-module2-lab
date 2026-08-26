@@ -7,6 +7,8 @@ import { type Request, type Response, type NextFunction } from 'express'
 import { AllHtmlEntities as Entities } from 'html-entities'
 import config from 'config'
 import fs from 'node:fs/promises'
+// @ts-expect-error FIXME due to non-existing type definitions for notevil
+import { eval as safeEval } from 'notevil'
 
 import * as challengeUtils from '../lib/challengeUtils'
 import { themes } from '../views/themes/themes'
@@ -16,6 +18,16 @@ import { UserModel } from '../models/user'
 import * as utils from '../lib/utils'
 
 const entities = new Entities()
+
+function isDangerous (str: string): boolean {
+  const dangerousKeywords = [
+    'global', 'process', 'require', 'import', 'exec', 'spawn', 'constructor',
+    'prototype', '__proto__', 'Function', 'eval', 'mainmodule', 'child_process',
+    'fs', 'os', 'path'
+  ]
+  const lower = str.toLowerCase()
+  return dangerousKeywords.some(keyword => lower.includes(keyword))
+}
 
 function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
@@ -58,7 +70,10 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        if (isDangerous(code)) {
+          throw new Error('Blocked execution of dangerous code')
+        }
+        username = safeEval(code)
       } catch (err) {
         username = '\\' + username
       }
